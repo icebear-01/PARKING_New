@@ -1,0 +1,5 @@
+case 113: success 1.000, reward 5.851, steps 67.00, path_len 80.18
+case 162: success 1.000, reward 6.139, steps 54.00, path_len 62.97
+case 199: success 1.000, reward 5.832, steps 114.00, path_len 129.27
+case 232: success 1.000, reward 6.083, steps 32.00, path_len 37.35
+case 242: success 1.000, reward 6.083, steps 24.00, path_len 26.89

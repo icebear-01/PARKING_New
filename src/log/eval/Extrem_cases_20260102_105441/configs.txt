@@ -1,0 +1,5 @@
+ckpt: /home/wmd/hybrid_parking_origin/HOPE/log/exp/ppo_20251231_105847/PPO2_99999.pt
+case_ids: 0
+repeat: 1
+level: Extrem
+data_path: default

@@ -1,0 +1,4 @@
+cd /home/wmd/hybrid_parking_origin/HOPE/src
+python evaluation/eval_dlp_cases.py /home/wmd/hybrid_parking_origin/HOPE/log/exp/ppo_20251231_105847/PPO2_99999.pt --case_ids 1,3,7-10 --repeat 1 --visualize True
+## 单独环境测试
+

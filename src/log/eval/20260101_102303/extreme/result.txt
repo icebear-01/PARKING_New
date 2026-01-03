@@ -1,0 +1,6 @@
+success rate: 0.2
+step num: 106.0 +-(33.0)
+
+case 1 : success rate: 0.2 
+step num: 181.2 +-(40.392573574854076)
+path length: 132.69103554804713 +-(51.96823519580395)

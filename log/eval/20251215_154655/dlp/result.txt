@@ -1,0 +1,10 @@
+success rate: 0.0
+step num: nan +-(nan)
+
+Complex (case num 1):0.0 
+step num: 200.0 +-(0.0)
+path length: nan +-(nan)
+
+case 1 : success rate: 0.0 
+step num: 200.0 +-(0.0)
+path length: nan +-(nan)
