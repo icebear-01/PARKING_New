@@ -1,1 +1,0 @@
-epoch: 677, success rate: 0.82 0.73 0.12 0.54
