@@ -1,0 +1,10 @@
+case 0: success 1.000, reward -7.562, steps 47.00, path_len 48.43, shifts 28.00
+case 1: success 0.000, reward -58.333, steps 200.00, path_len 102.48, shifts 118.00
+case 2: success 0.000, reward -61.052, steps 200.00, path_len 165.68, shifts 121.00
+case 3: success 0.000, reward -60.568, steps 200.00, path_len 84.54, shifts 115.00
+case 4: success 1.000, reward -10.677, steps 64.00, path_len 49.50, shifts 34.00
+case 5: success 1.000, reward -8.002, steps 48.00, path_len 31.24, shifts 27.00
+case 6: success 1.000, reward -11.581, steps 61.00, path_len 27.78, shifts 34.00
+case 7: success 0.000, reward -66.800, steps 200.00, path_len 133.93, shifts 135.00
+case 8: success 0.000, reward -57.043, steps 200.00, path_len 63.58, shifts 115.00
+case 9: success 0.000, reward -64.141, steps 200.00, path_len 99.14, shifts 129.00

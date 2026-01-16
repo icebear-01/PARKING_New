@@ -387,9 +387,11 @@ if __name__=="__main__":
         case_id = dlp_case_chooser.choose_case() if scene == 'dlp' else None
         return scene, case_id
 
+    reward_info_keys = list(REWARD_WEIGHT.keys())
+    reward_info_dim = len(reward_info_keys)
     episode_rewards = [0.0 for _ in range(num_envs)]
     episode_steps = [0 for _ in range(num_envs)]
-    reward_info_sums = [np.zeros(5) for _ in range(num_envs)]
+    reward_info_sums = [np.zeros(reward_info_dim) for _ in range(num_envs)]
     episode_start_times = [time.time() for _ in range(num_envs)]
     scene_for_env = []
     case_id_for_env = []
@@ -422,7 +424,8 @@ if __name__=="__main__":
             total_step_num += 1
             episode_rewards[i] += rewards[i]
             reward_per_state_list.append(rewards[i])
-            reward_info_sums[i] += np.array(list(infos[i]['reward_info'].values()))
+            reward_values = list(infos[i]['reward_info'].values())
+            reward_info_sums[i] += np.array(reward_values)
             parking_agents[i].push_memory(
                 (obs_list[i], actions[i], rewards[i], dones[i], log_probs[i], next_obs_list[i])
             )
@@ -502,7 +505,7 @@ if __name__=="__main__":
                         _safe_mean(actor_losses, default=float("nan")),
                         _safe_mean(critic_losses, default=float("nan")),
                     )
-                    print('time_cost ,rs_dist_reward ,dist_reward ,angle_reward ,box_union_reward')
+                    print(", ".join(reward_info_keys))
                     tail_len = min(
                         10,
                         len(reward_list),
@@ -562,7 +565,7 @@ if __name__=="__main__":
                 parking_agents[i].reset()
                 episode_rewards[i] = 0.0
                 episode_steps[i] = 0
-                reward_info_sums[i] = np.zeros(5)
+                reward_info_sums[i] = np.zeros(reward_info_dim)
                 episode_start_times[i] = time.time()
             else:
                 obs_list[i] = next_obs_list[i]
