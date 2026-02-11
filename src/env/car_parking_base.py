@@ -71,7 +71,11 @@ class CarParking(gym.Env):
         use_lidar_observation: bool =USE_LIDAR,
         use_img_observation: bool=USE_IMG,
         use_action_mask: bool=USE_ACTION_MASK,
+        use_global_img: bool = USE_GLOBAL_IMG,
+        use_pose_observation: bool = USE_POSE,
+        reverse_mode: bool = USE_REVERSE_MODE,
         limit_fps: bool = True,
+        env_index: int = None,
     ):
         super().__init__()
 
@@ -79,6 +83,10 @@ class CarParking(gym.Env):
         self.use_lidar_observation = use_lidar_observation
         self.use_img_observation = use_img_observation
         self.use_action_mask = use_action_mask
+        self.use_global_img = use_global_img
+        self.use_pose_observation = use_pose_observation
+        self.reverse_mode = reverse_mode
+        self.env_index = env_index
         self.render_mode = "human" if render_mode is None else render_mode
         self.headless = (self.render_mode != "human") or _headless_env_enabled()
         if self.headless:
@@ -93,7 +101,9 @@ class CarParking(gym.Env):
         self.k = None
         self.level = MAP_LEVEL
         self.tgt_repr_size = 5 # relative_distance, cos(theta), sin(theta), cos(phi), sin(phi)
+        self.pose_repr_size = POSE_SHAPE
         self.prev_motion_dir = 0
+        self.prev_steer = 0.0
         self.gear_switch_penalty = 0.0
 
         if self.level in ['Normal', 'Complex', 'Extrem']:
@@ -113,7 +123,10 @@ class CarParking(gym.Env):
        
         self.observation_space = {}
         if self.use_action_mask:
-            self.action_filter = ActionMask()
+            label = None
+            if self.env_index is not None:
+                label = "env-%s" % self.env_index
+            self.action_filter = ActionMask(label=label)
             self.observation_space['action_mask'] = spaces.Box(low=0, high=1, 
                 shape=(N_DISCRETE_ACTION,), dtype=np.float64
             )
@@ -132,6 +145,12 @@ class CarParking(gym.Env):
             low_bound, high_bound = np.zeros((LIDAR_NUM)), np.ones((LIDAR_NUM))*LIDAR_RANGE
             self.observation_space['lidar'] = spaces.Box(
                 low=low_bound, high=high_bound, shape=(LIDAR_NUM,), dtype=np.float64
+            )
+        if self.use_pose_observation:
+            low_bound = np.array([-1, -1, -1, -1], dtype=np.float64)
+            high_bound = np.array([1, 1, 1, 1], dtype=np.float64)
+            self.observation_space['pose'] = spaces.Box(
+                low=low_bound, high=high_bound, shape=(self.pose_repr_size,), dtype=np.float64
             )
         low_bound = np.array([0,-1,-1,-1,-1])
         high_bound = np.array([MAX_DIST_TO_DEST,1,1,1,1])
@@ -158,11 +177,21 @@ class CarParking(gym.Env):
         if level is not None:
             self.set_level(level)
         initial_state = self.map.reset(case_id, data_dir)
-        self.vehicle.reset(initial_state)
+        if self.reverse_mode:
+            self._apply_reverse_mode()
+        self.vehicle.reset(self.map.start if self.reverse_mode else initial_state)
         self.matrix = self.coord_transform_matrix()
         self.prev_motion_dir = 0
+        self.prev_steer = self.vehicle.state.steering
         self.gear_switch_penalty = 0.0
         return self.step()[0]
+
+    def _apply_reverse_mode(self):
+        if hasattr(self.map, "change_start_dest"):
+            self.map.change_start_dest()
+            return
+        self.map.start, self.map.dest = self.map.dest, self.map.start
+        self.map.start_box, self.map.dest_box = self.map.dest_box, self.map.start_box
 
     def coord_transform_matrix(self) -> list:
         """Get the transform matrix that convert the real world coordinate to the pygame coordinate.
@@ -195,7 +224,7 @@ class CarParking(gym.Env):
         if union_area / dest_box.area > 0.9:
             return True
         return False
-    
+
     def _check_time_exceeded(self):
         return self.t > TOLERANT_TIME
 
@@ -211,54 +240,77 @@ class CarParking(gym.Env):
         return Status.CONTINUE
 
     def _get_reward(self, prev_state: State, curr_state: State):
-
         # time penalty
-        time_cost = - np.tanh(self.t / (10*TOLERANT_TIME))
+        time_cost = -np.tanh(self.t / (10 * TOLERANT_TIME))
 
         # RS distance reward
-        if REWARD_WEIGHT['rs_dist_reward'] != 0:
-            radius = math.tan(VALID_STEER[-1])/WHEEL_BASE
-            curr_rs_dist = rsCurve.calc_optimal_path(*curr_state.get_pos(), *self.map.dest.get_pos(), radius , 0.1).L
-            prev_rs_dist = rsCurve.calc_optimal_path(*prev_state.get_pos(), *self.map.dest.get_pos(), radius, 0.1).L
-            rs_dist_norm_ratio = rsCurve.calc_optimal_path(*self.map.start.get_pos(), *self.map.dest.get_pos(), radius, 0.1).L
-            rs_dist_reward = math.exp(-curr_rs_dist/rs_dist_norm_ratio) - \
-                math.exp(-prev_rs_dist/rs_dist_norm_ratio)
+        if REWARD_WEIGHT["rs_dist_reward"] != 0:
+            radius = math.tan(VALID_STEER[-1]) / WHEEL_BASE
+            curr_rs_dist = rsCurve.calc_optimal_path(
+                *curr_state.get_pos(),
+                *self.map.dest.get_pos(),
+                radius,
+                0.1,
+            ).L
+            prev_rs_dist = rsCurve.calc_optimal_path(
+                *prev_state.get_pos(),
+                *self.map.dest.get_pos(),
+                radius,
+                0.1,
+            ).L
+            rs_dist_norm_ratio = rsCurve.calc_optimal_path(
+                *self.map.start.get_pos(),
+                *self.map.dest.get_pos(),
+                radius,
+                0.1,
+            ).L
+            rs_dist_reward = math.exp(-curr_rs_dist / rs_dist_norm_ratio) - math.exp(
+                -prev_rs_dist / rs_dist_norm_ratio
+            )
         else:
-            rs_dist_reward = 0
+            rs_dist_reward = 0.0
 
         # Euclidean distance reward & angle reward
         def get_angle_diff(angle1, angle2):
-            # norm to 0 ~ pi/2
-            angle_dif = math.acos(math.cos(angle1 - angle2)) # 0~pi
-            return angle_dif if angle_dif<math.pi/2 else math.pi-angle_dif
+            angle_dif = math.acos(math.cos(angle1 - angle2))
+            return angle_dif if angle_dif < math.pi / 2 else math.pi - angle_dif
+
         dist_diff = curr_state.loc.distance(self.map.dest.loc)
         angle_diff = get_angle_diff(curr_state.heading, self.map.dest.heading)
         prev_dist_diff = prev_state.loc.distance(self.map.dest.loc)
         prev_angle_diff = get_angle_diff(prev_state.heading, self.map.dest.heading)
-        dist_norm_ratio = max(self.map.dest.loc.distance(self.map.start.loc),10)
+        dist_norm_ratio = max(self.map.dest.loc.distance(self.map.start.loc), 10)
         angle_norm_ratio = math.pi
-        dist_reward = prev_dist_diff/dist_norm_ratio - dist_diff/dist_norm_ratio
-        angle_reward = 0
+        dist_reward = prev_dist_diff / dist_norm_ratio - dist_diff / dist_norm_ratio
+        angle_reward = 0.0
         angle_reward_dist = globals().get("ANGLE_REWARD_DIST", RS_MAX_DIST)
         if min(prev_dist_diff, dist_diff) <= angle_reward_dist:
-            angle_reward = prev_angle_diff/angle_norm_ratio - angle_diff/angle_norm_ratio
-        
-        # Box union reward
+            angle_reward = prev_angle_diff / angle_norm_ratio - angle_diff / angle_norm_ratio
+
+        # Box union reward (incremental IoU)
         vehicle_box = Polygon(self.vehicle.box)
         dest_box = Polygon(self.map.dest_box)
         union_area = vehicle_box.intersection(dest_box).area
-        box_union_reward = union_area/(2*dest_box.area - union_area)
+        box_union_reward = union_area / (2 * dest_box.area - union_area)
         if box_union_reward < self.accum_arrive_reward:
-            box_union_reward = 0 
+            box_union_reward = 0.0
         else:
             prev_arrive_reward = self.accum_arrive_reward
             self.accum_arrive_reward = box_union_reward
             box_union_reward -= prev_arrive_reward
-        gear_switch_reward = self.gear_switch_penalty
-        return [time_cost ,rs_dist_reward ,dist_reward ,angle_reward ,box_union_reward, gear_switch_reward]
+
+        gear_switch_penalty = self.gear_switch_penalty
+        return [
+            time_cost,
+            rs_dist_reward,
+            dist_reward,
+            angle_reward,
+            box_union_reward,
+            gear_switch_penalty,
+        ]
         
     def get_reward(self, status, prev_state):
-        reward_info = [0,0,0,0,0,self.gear_switch_penalty]
+        reward_info = [0, 0, 0, 0, 0, self.gear_switch_penalty]
         if status == Status.CONTINUE:
             reward_info = self._get_reward(prev_state, self.vehicle.state)
         return reward_info
@@ -323,12 +375,14 @@ class CarParking(gym.Env):
             status = Status.COLLIDED if collide else self._check_status()
 
         reward_list = self.get_reward(status, prev_state)
-        reward_info = OrderedDict({'time_cost':reward_list[0],\
-            'rs_dist_reward':reward_list[1],\
-            'dist_reward':reward_list[2],\
-            'angle_reward':reward_list[3],\
-            'box_union_reward':reward_list[4],\
-            'gear_switch_penalty':reward_list[5],})
+        reward_info = OrderedDict({
+            'time_cost': reward_list[0],
+            'rs_dist_reward': reward_list[1],
+            'dist_reward': reward_list[2],
+            'angle_reward': reward_list[3],
+            'box_union_reward': reward_list[4],
+            'gear_switch_penalty': reward_list[5],
+        })
 
         info = OrderedDict({
             'reward_info': reward_info,
@@ -341,6 +395,9 @@ class CarParking(gym.Env):
             rs_path_to_dest = self.find_rs_path(status)
             if rs_path_to_dest is not None:
                 info['path_to_dest'] = rs_path_to_dest
+
+        if action is not None:
+            self.prev_steer = self.vehicle.state.steering
 
         return observation, reward_info, status, info
 
@@ -369,7 +426,16 @@ class CarParking(gym.Env):
                 pygame.draw.polygon(
                     surface, TRAJ_COLORS[-(render_len-i)], self._coord_transform(vehicle_box))
 
+    def _get_global_img_observation(self, surface: pygame.Surface):
+        capture = pygame.transform.smoothscale(surface, (OBS_W, OBS_H))
+        obs_str = pygame.image.tostring(capture, "RGB")
+        observation = np.frombuffer(obs_str, dtype=np.uint8)
+        observation = observation.reshape(self.raw_img_shape)
+        return observation
+
     def _get_img_observation(self, surface: pygame.Surface):
+        if self.use_global_img:
+            return self._get_global_img_observation(surface)
         angle = self.vehicle.state.heading
         old_center = surface.get_rect().center
 
@@ -430,6 +496,17 @@ class CarParking(gym.Env):
             math.cos(rel_dest_heading), math.sin(rel_dest_heading)])
         return tgt_repr 
 
+    def _get_pose_repr(self,):
+        x = self.vehicle.state.loc.x
+        y = self.vehicle.state.loc.y
+        x_norm = (x - self.map.xmin) / (self.map.xmax - self.map.xmin + 1e-8)
+        y_norm = (y - self.map.ymin) / (self.map.ymax - self.map.ymin + 1e-8)
+        x_norm = np.clip(x_norm * 2 - 1, -1, 1)
+        y_norm = np.clip(y_norm * 2 - 1, -1, 1)
+        heading = self.vehicle.state.heading
+        pose = np.array([x_norm, y_norm, math.cos(heading), math.sin(heading)], dtype=np.float64)
+        return pose
+
     def render(self, mode: str = "human"):
         assert mode in self.metadata["render_mode"]
         assert self.vehicle is not None
@@ -448,7 +525,7 @@ class CarParking(gym.Env):
             self.clock = pygame.time.Clock()
 
         self._render(self.screen)
-        observation = {'img':None, 'lidar':None, 'target':None, 'action_mask':None}
+        observation = {'img':None, 'lidar':None, 'target':None, 'action_mask':None, 'pose':None}
         if self.use_img_observation:
             raw_observation = self._get_img_observation(self.screen)
             observation['img'] = self._process_img_observation(raw_observation)
@@ -456,6 +533,8 @@ class CarParking(gym.Env):
             observation['lidar'] = self._get_lidar_observation()
         if self.use_action_mask:
             observation['action_mask'] = self.action_filter.get_steps(observation['lidar'])
+        if self.use_pose_observation:
+            observation['pose'] = self._get_pose_repr()
         observation['target'] = self._get_targt_repr()
         if mode == "human":
             pygame.display.update()

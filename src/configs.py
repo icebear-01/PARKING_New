@@ -30,7 +30,8 @@ COLOR_POOL = [
 ]
 
 VALID_SPEED = [-2.5, 2.5]
-VALID_STEER = [-0.75, 0.75]
+# steering range (radians), +/-40 degrees
+VALID_STEER = [-0.6981317, 0.6981317]
 VALID_ACCEL = [-1.0, 1.0]
 VALID_ANGULAR_SPEED = [-0.5, 0.5]
 
@@ -104,11 +105,16 @@ TOLERANT_TIME = 200
 USE_LIDAR = True
 USE_IMG = True
 USE_ACTION_MASK = True
+USE_GLOBAL_IMG = True
+USE_POSE = True
+USE_REVERSE_MODE = False
 MAX_DIST_TO_DEST = 20
 K = 12 # the render scale
 RS_MAX_DIST = 10
 ANGLE_REWARD_DIST = LENGTH
 RENDER_TRAJ = True
+POSE_SHAPE = 4
+USE_DLP = False
 
 # action mask
 PRECISION = 10
@@ -141,14 +147,16 @@ ATTENTION_CONFIG = {
                 'dim_head': 32,
                 'mlp_dim': 128,
                 'hidden_dim': 128,
+                'use_view_embed': True,
     }
 USE_ATTENTION = True
 
 ACTOR_CONFIGS = {
-    'n_modal':2+int(USE_IMG)+int(USE_ACTION_MASK),
+    'n_modal':2+int(USE_IMG)+int(USE_ACTION_MASK)+int(USE_POSE),
     'lidar_shape':LIDAR_NUM,
     'target_shape':5,
     'action_mask_shape':N_DISCRETE_ACTION if USE_ACTION_MASK else None,
+    'pose_shape':POSE_SHAPE if USE_POSE else None,
     'img_shape':(3,64,64) if USE_IMG else None,
     'output_size':2,
     'embed_size':128,
@@ -165,10 +173,11 @@ ACTOR_CONFIGS = {
 }
 
 CRITIC_CONFIGS = {
-    'n_modal':2+int(USE_IMG)+int(USE_ACTION_MASK),
+    'n_modal':2+int(USE_IMG)+int(USE_ACTION_MASK)+int(USE_POSE),
     'lidar_shape':LIDAR_NUM,
     'target_shape':5,
     'action_mask_shape':N_DISCRETE_ACTION if USE_ACTION_MASK else None,
+    'pose_shape':POSE_SHAPE if USE_POSE else None,
     'img_shape':(3,64,64) if USE_IMG else None,
     'output_size':1,
     'embed_size':128,
@@ -186,15 +195,21 @@ CRITIC_CONFIGS = {
 
 REWARD_RATIO = 0.1
 from typing import OrderedDict
-REWARD_WEIGHT = OrderedDict({'time_cost':1,\
+REWARD_WEIGHT = OrderedDict({
+            'time_cost':1,\
             'rs_dist_reward':0,\
             'dist_reward':5,\
             'angle_reward':0,\
             'box_union_reward':10,\
-            'gear_switch_penalty':1,})  # 档位切换惩罚的基准系数
+            'gear_switch_penalty':1,\
+            })
 
-# gear switch
-GEAR_SWITCH_PENALTY = 5.0  # 每次换挡的基础惩罚（正值，实际奖励为 -GEAR_SWITCH_PENALTY）
+# terminal rewards
+ARRIVE_REWARD = 50.0
+COLLISION_PENALTY = -50.0
+OUTBOUND_PENALTY = -50.0
+OUTTIME_PENALTY = -1.0
+GEAR_SWITCH_PENALTY = 5.0
 
 
 CONFIGS_ACTION = {
